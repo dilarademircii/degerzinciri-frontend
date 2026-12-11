@@ -2,12 +2,17 @@ import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AuthShell from '../components/AuthShell'
 import { kayitOl } from '../services/api'
+import {
+  AUTH_MESSAGES,
+  isStrongPassword,
+  isValidEmail,
+  mapAuthError,
+} from '../utils/authValidation'
 
 interface Form {
   ad: string
   soyad: string
   email: string
-  telefon: string
   sifre: string
   sifreTekrar: string
   onay: boolean
@@ -15,21 +20,57 @@ interface Form {
 
 type Errors = Partial<Record<keyof Form, string>>
 
-const bos: Form = { ad: '', soyad: '', email: '', telefon: '', sifre: '', sifreTekrar: '', onay: false }
+const bos: Form = {
+  ad: '',
+  soyad: '',
+  email: '',
+  sifre: '',
+  sifreTekrar: '',
+  onay: false,
+}
 
-function dogrula(f: Form): Errors {
+function dogrula(f: Form): { errors: Errors; formError: string } {
   const e: Errors = {}
-  if (f.ad.trim().length < 2) e.ad = 'Adınızı girin.'
-  if (f.soyad.trim().length < 2) e.soyad = 'Soyadınızı girin.'
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) e.email = 'Geçerli bir e-posta adresi girin.'
-  if (!/^(\+90|0)?5\d{9}$/.test(f.telefon.replace(/[\s()-]/g, '')))
-    e.telefon = 'Geçerli bir cep telefonu girin (örn. 5XX XXX XX XX).'
-  if (f.sifre.length < 8) e.sifre = 'Şifre en az 8 karakter olmalıdır.'
-  else if (!/[A-Za-z]/.test(f.sifre) || !/\d/.test(f.sifre))
-    e.sifre = 'Şifre en az bir harf ve bir rakam içermelidir.'
-  if (f.sifreTekrar !== f.sifre) e.sifreTekrar = 'Şifreler eşleşmiyor.'
-  if (!f.onay) e.onay = 'Devam etmek için koşulları kabul etmelisiniz.'
-  return e
+  let hasEmpty = false
+
+  if (!f.ad.trim()) {
+    e.ad = AUTH_MESSAGES.BOS_ALAN
+    hasEmpty = true
+  }
+  if (!f.soyad.trim()) {
+    e.soyad = AUTH_MESSAGES.BOS_ALAN
+    hasEmpty = true
+  }
+  if (!f.email.trim()) {
+    e.email = AUTH_MESSAGES.BOS_ALAN
+    hasEmpty = true
+  } else if (!isValidEmail(f.email)) {
+    e.email = AUTH_MESSAGES.GECERSIZ_EPOSTA
+  }
+
+  if (!f.sifre) {
+    e.sifre = AUTH_MESSAGES.BOS_ALAN
+    hasEmpty = true
+  } else if (!isStrongPassword(f.sifre)) {
+    e.sifre = AUTH_MESSAGES.ZAYIF_SIFRE
+  }
+
+  if (!f.sifreTekrar) {
+    e.sifreTekrar = AUTH_MESSAGES.BOS_ALAN
+    hasEmpty = true
+  } else if (f.sifre && f.sifreTekrar !== f.sifre) {
+    e.sifreTekrar = AUTH_MESSAGES.SIFRE_UYUSMAZLIGI
+  }
+
+  if (!f.onay) {
+    e.onay = AUTH_MESSAGES.BOS_ALAN
+    hasEmpty = true
+  }
+
+  return {
+    errors: e,
+    formError: hasEmpty ? AUTH_MESSAGES.BOS_ALAN : '',
+  }
 }
 
 export default function Register() {
@@ -43,27 +84,31 @@ export default function Register() {
     const { name, value, type, checked } = e.target
     setForm((f) => ({ ...f, [name]: type === 'checkbox' ? checked : value }))
     setErrors((er) => ({ ...er, [name]: undefined }))
+    setServerError('')
   }
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    const found = dogrula(form)
+    const { errors: found, formError } = dogrula(form)
     setErrors(found)
-    if (Object.keys(found).length) return
+    if (Object.keys(found).length) {
+      setServerError(formError)
+      return
+    }
 
     setSubmitting(true)
     setServerError('')
+    const normalizedEmail = form.email.trim().toLowerCase()
     try {
       await kayitOl({
         ad: form.ad.trim(),
         soyad: form.soyad.trim(),
-        email: form.email.trim().toLowerCase(),
-        telefon: form.telefon.replace(/[\s()-]/g, ''),
+        email: normalizedEmail,
         sifre: form.sifre,
       })
-      navigate('/dogrula', { state: { email: form.email.trim().toLowerCase() } })
+      navigate('/dogrula', { state: { email: normalizedEmail } })
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Kayıt sırasında bir hata oluştu.')
+      setServerError(mapAuthError(err, 'register', 'Kayıt sırasında bir hata oluştu.'))
     } finally {
       setSubmitting(false)
     }
@@ -80,12 +125,15 @@ export default function Register() {
         aria-invalid={!!errors[name]}
         {...props}
       />
-      {errors[name] && <span className="field-error">{errors[name]}</span>}
+      {errors[name] && errors[name] !== AUTH_MESSAGES.BOS_ALAN && (
+        <span className="field-error">{errors[name]}</span>
+      )}
     </div>
   )
 
   return (
     <AuthShell
+      showTabs
       title="Üye Ol"
       subtitle="Birkaç adımda hesabını oluştur, iyiliğe ortak ol."
       footer={<>Zaten hesabın var mı? <Link to="/giris">Giriş Yap</Link></>}
@@ -95,11 +143,10 @@ export default function Register() {
           {field('ad', 'Ad', { autoComplete: 'given-name' })}
           {field('soyad', 'Soyad', { autoComplete: 'family-name' })}
         </div>
-        {field('email', 'E-posta adresi', { type: 'email', autoComplete: 'email' })}
-        {field('telefon', 'Telefon numarası', { type: 'tel', autoComplete: 'tel', placeholder: '5XX XXX XX XX' })}
+        {field('email', 'E-posta', { type: 'email', autoComplete: 'email' })}
         <div className="field-row">
           {field('sifre', 'Şifre', { type: 'password', autoComplete: 'new-password' })}
-          {field('sifreTekrar', 'Şifre tekrar', { type: 'password', autoComplete: 'new-password' })}
+          {field('sifreTekrar', 'Şifre Tekrarı', { type: 'password', autoComplete: 'new-password' })}
         </div>
 
         <div className={`field checkbox ${errors.onay ? 'has-error' : ''}`}>
@@ -110,13 +157,12 @@ export default function Register() {
               <a href="#gizlilik">gizlilik politikasını</a> okudum, kabul ediyorum.
             </span>
           </label>
-          {errors.onay && <span className="field-error">{errors.onay}</span>}
         </div>
 
         {serverError && <p role="alert" className="alert alert-error">{serverError}</p>}
 
         <button type="submit" className="primary-button btn-block btn-reset" disabled={submitting}>
-          {submitting ? 'Kaydediliyor…' : 'Üye Ol'}
+          {submitting ? 'Onaylanıyor…' : 'Onayla'}
         </button>
       </form>
     </AuthShell>

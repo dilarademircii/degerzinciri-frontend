@@ -36,14 +36,17 @@ export default function Account() {
   }, [])
 
   const toplam = useMemo(
-    () => bagislar.filter((b) => b.durum === 'ONAYLANDI').reduce((t, b) => t + b.tutar, 0),
+    () =>
+      bagislar
+        .filter((b) => b.durum === 'BASARILI' || b.durum === 'ONAYLANDI')
+        .reduce((t, b) => t + b.tutar, 0),
     [bagislar]
   )
 
   const desteklenenler = useMemo(() => {
     const map = new Map<number, { baslik: string; toplam: number; adet: number }>()
     bagislar.forEach((b) => {
-      const mevcut = map.get(b.kampanyaId) ?? { baslik: b.kampanyaBaslik, toplam: 0, adet: 0 }
+      const mevcut = map.get(b.kampanyaId) ?? { baslik: b.kampanyaBasligi, toplam: 0, adet: 0 }
       mevcut.toplam += b.tutar
       mevcut.adet += 1
       map.set(b.kampanyaId, mevcut)
@@ -154,13 +157,13 @@ export default function Account() {
                   {bagislar.map((b) => (
                     <tr key={b.id}>
                       <td>{formatDateTime(b.olusturmaTarihi)}</td>
-                      <td><Link to={`/kampanyalar/${b.kampanyaId}`}>{b.kampanyaBaslik}</Link></td>
+                      <td><Link to={`/kampanyalar/${b.kampanyaId}`}>{b.kampanyaBasligi}</Link></td>
                       <td>{formatAmount(b.tutar, b.paraBirimi)}</td>
                       <td><span className={durumSinifi(b.durum)}>{durumEtiketi(b.durum)}</span></td>
                       <td>
-                        {b.islemHash ? (
-                          <a href={`${SEPOLIA_EXPLORER}/tx/${b.islemHash}`} target="_blank" rel="noreferrer" title={b.islemHash}>
-                            {kisalt(b.islemHash, 8, 6)} ↗
+                        {b.transactionHash ? (
+                          <a href={`${SEPOLIA_EXPLORER}/tx/${b.transactionHash}`} target="_blank" rel="noreferrer" title={b.transactionHash}>
+                            {kisalt(b.transactionHash, 8, 6)} ↗
                           </a>
                         ) : '—'}
                       </td>
